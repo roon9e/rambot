@@ -7,12 +7,10 @@ function escapeHTML(value) { return String(value ?? "").replaceAll("&", "&amp;")
 function initialLanguage(from, fallback) { return normalizeLanguage(from?.language_code, fallback); }
 function isAdmin(config, id) { return config.adminIDs.has(id); }
 
-// Command list for Telegram UI popup menu
 export function commandList(language) {
   return [
     { command: "start", description: translate(language, "commandStart") },
-    // { command: "menu", description: translate(language, "commandMenu") }, // Commented out to hide from inline popup menu
-    { command: "phone", description: translate(language, "phoneButton") },
+    { command: "phone", description: translate(language, "buttonPhone") },
   ];
 }
 
@@ -47,7 +45,8 @@ export function settingsKeyboard(language, user) {
   const current = normalizeLanguage(user?.language, language);
   const ru = `${current === "ru" ? "✅ " : ""}${translate(language, "languageRussian")}`;
   const en = `${current === "en" ? "✅ " : ""}${translate(language, "languageEnglish")}`;
-  return new InlineKeyboard().text(ru, "settings:lang:ru").text(en, "settings:lang:en").row()
+  return new InlineKeyboard()
+    .text(ru, "settings:lang:ru").text(en, "settings:lang:en").row()
     .text(translate(language, user?.notifications ? "notificationsOn" : "notificationsOff"), "settings:notifications").row()
     .text(translate(language, "back"), "menu:home");
 }
@@ -115,6 +114,10 @@ export function createBot({ config, db, lavaService, plategaService }) {
       const refBonus = await db.getReferralBonus();
       return editOrReply(ctx, `${await tr(ctx.from.id, "referralsTitle")}\n\n${await tr(ctx.from.id, "invited", { count: user.referral_count })}\n${await tr(ctx.from.id, "referralBonus", { amount: refBonus })}\n\n<code>${link}</code>`, backKeyboard(language));
     }
+    if (page === "support") {
+      await db.setPending(ctx.from.id, "support");
+      return editOrReply(ctx, await tr(ctx.from.id, "supportPrompt"), backKeyboard(language));
+    }
     if (page === "settings") return editOrReply(ctx, await tr(ctx.from.id, "settingsTitle"), settingsKeyboard(language, user));
   });
 
@@ -153,6 +156,22 @@ export function createBot({ config, db, lavaService, plategaService }) {
     if (!bound) return ctx.reply(`${await tr(ctx.from.id, "phoneTitle")}\n\n${await tr(ctx.from.id, "phoneIntro")}`, { parse_mode: "HTML", reply_markup: phoneShareKeyboard(language) });
     const kb = new InlineKeyboard().text(await tr(ctx.from.id, "phoneUnbindButton"), "phone:unbind").row().text(await tr(ctx.from.id, "back"), "menu:home");
     await editOrReply(ctx, `${await tr(ctx.from.id, "phoneTitle")}\n\n${await tr(ctx.from.id, "phoneStatus", { phone: escapeHTML(bound.phone) })}`, kb);
+  });
+
+  bot.callbackQuery(/^settings:lang:(ru|en)$/, async (ctx) => {
+    await db.setLanguage(ctx.from.id, ctx.match[1]);
+    const updatedUser = await db.user(ctx.from.id);
+    const language = updatedUser.language;
+    await ctx.answerCallbackQuery({ text: translate(language, "languageChanged") });
+    await editOrReply(ctx, await tr(ctx.from.id, "settingsTitle"), settingsKeyboard(language, updatedUser));
+  });
+
+  bot.callbackQuery(/^settings:notifications$/, async (ctx) => {
+    await db.toggleNotifications(ctx.from.id);
+    const updatedUser = await db.user(ctx.from.id);
+    const language = updatedUser.language;
+    await ctx.answerCallbackQuery({ text: translate(language, updatedUser.notifications ? "notificationsEnabled" : "notificationsDisabled") });
+    await editOrReply(ctx, await tr(ctx.from.id, "settingsTitle"), settingsKeyboard(language, updatedUser));
   });
 
   bot.callbackQuery(/^phone:unbind$/, async (ctx) => {
@@ -211,6 +230,19 @@ export function createBot({ config, db, lavaService, plategaService }) {
         await db.setSetting("referral_bonus", bonus);
         await db.clearPending(ctx.from.id);
         return ctx.reply(`✅ Referral Bonus set to ${bonus} RUB.`);
+      }
+
+      if (pending.kind === "support") {
+        await db.clearPending(ctx.from.id);
+        const name = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ");
+        for (const adminId of config.adminIDs) {
+          await bot.api.sendMessage(
+            adminId,
+            `${await tr(adminId, "supportOwnerTicket")}\n${await tr(adminId, "supportOwnerFrom", { name: escapeHTML(name), id: ctx.from.id, text: escapeHTML(input) })}`,
+            { parse_mode: "HTML" }
+          ).catch(() => {});
+        }
+        return ctx.reply(await tr(ctx.from.id, "supportTicketSent"));
       }
 
       if (pending.kind === "promo_entry") {
