@@ -1,0 +1,19 @@
+{
+  "name": "rambot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "check": "node --check src/index.js && node --check src/bot.js && node --check src/db.js && node --check src/i18n.js && node --check src/proxy.js && node --check src/payment/lava.js && node --check src/payment/platega.js && node --check src/payment/stars.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "grammy": "^1.45.1",
+    "pg": "^8.12.0"
+  }
+}
